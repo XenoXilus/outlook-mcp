@@ -1,5 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import v8 from 'v8';
+import vm from 'vm';
 import { allToolSchemas, allToolSchemaMap } from '../../schemas/toolSchemas.js';
+
+// A leak is memory that survives collection. Without a full GC before each
+// reading, heapUsed also counts garbage left by earlier tests, so the result
+// depends on when V8 last collected rather than on what this test retains.
+v8.setFlagsFromString('--expose-gc');
+const collectGarbage = vm.runInNewContext('gc');
 
 describe('Schema Extraction Integration', () => {
   describe('MCP Server Integration', () => {
@@ -175,6 +183,7 @@ describe('Schema Extraction Integration', () => {
     it('should not create memory leaks', () => {
       // Test that repeated schema access doesn't create memory leaks
       const iterations = 1000;
+      collectGarbage();
       const startMemory = process.memoryUsage().heapUsed;
       
       for (let i = 0; i < iterations; i++) {
@@ -188,6 +197,7 @@ describe('Schema Extraction Integration', () => {
         expect(required).toBeDefined();
       }
       
+      collectGarbage();
       const endMemory = process.memoryUsage().heapUsed;
       const memoryGrowth = endMemory - startMemory;
       

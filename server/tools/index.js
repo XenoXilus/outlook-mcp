@@ -68,6 +68,7 @@ export { getRateLimitMetricsTool, resetRateLimitMetricsTool } from './common/rat
 
 // SharePoint tools
 export { getSharePointFileTool, listSharePointFilesTool, resolveSharePointLinkTool } from './sharepoint/getSharePointFile.js';
+export { downloadSharePointFileTool, uploadSharePointFileTool } from './sharepoint/sharePointTransfer.js';
 
 // Receipt & invoice tools
 export { saveAttachmentTool } from './receipts/saveAttachment.js';

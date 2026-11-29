@@ -338,6 +338,8 @@ Once installed, you can ask the AI assistant things like:
 **Attachments & SharePoint**
 - "Download and summarize the PDF attachment from the latest email from Finance"
 - "Get the contents of this SharePoint link: [paste link]"
+- "Download the Q4 report from the SharePoint library to my work folder" (`outlook_download_sharepoint_file` writes the original bytes to disk)
+- "Upload the finished report to the Reports folder in SharePoint" (`outlook_upload_sharepoint_file`; the local file must be in the work directory or in `MCP_OUTLOOK_ALLOWED_WRITE_DIRS`)
 - "What files were attached to emails from Legal this month?"
 
 **Receipts & Invoices**
