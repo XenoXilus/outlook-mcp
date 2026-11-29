@@ -109,6 +109,8 @@ process.on('uncaughtException', (error) => {
       getSharePointFileTool,
       listSharePointFilesTool,
       resolveSharePointLinkTool,
+      downloadSharePointFileTool,
+      uploadSharePointFileTool,
       // Receipt & invoice tools
       saveAttachmentTool,
       fetchBillingPdfTool,
@@ -326,6 +328,12 @@ process.on('uncaughtException', (error) => {
 
           case 'outlook_resolve_sharepoint_link':
             return await resolveSharePointLinkTool(authManager, args);
+
+          case 'outlook_download_sharepoint_file':
+            return await downloadSharePointFileTool(authManager, args);
+
+          case 'outlook_upload_sharepoint_file':
+            return await uploadSharePointFileTool(authManager, args);
 
           default:
             return createProtocolError(

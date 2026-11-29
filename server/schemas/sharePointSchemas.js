@@ -87,11 +87,82 @@ export const resolveSharePointLinkSchema = {
   },
 };
 
+export const downloadSharePointFileSchema = {
+  name: 'outlook_download_sharepoint_file',
+  description: 'Download a SharePoint or OneDrive file to disk as its original bytes (never through the response). Give driveId and fileId (from outlook_list_sharepoint_files), or a sharePointUrl sharing link. Saves into the work directory unless destDir is given, and returns the saved path, byte count and sha256.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      driveId: {
+        type: 'string',
+        description: 'Drive ID of the document library. Required with fileId.',
+      },
+      fileId: {
+        type: 'string',
+        description: 'Item ID of the file. Required if sharePointUrl is not provided.',
+      },
+      sharePointUrl: {
+        type: 'string',
+        description: 'SharePoint sharing link to the file. Required if fileId is not provided.',
+      },
+      destDir: {
+        type: 'string',
+        description: 'Absolute directory to save into. Must be inside the work directory or a directory listed in MCP_OUTLOOK_ALLOWED_WRITE_DIRS. Defaults to the work directory.',
+      },
+      fileName: {
+        type: 'string',
+        description: 'Name to save the file under. Defaults to its SharePoint name.',
+      },
+      onExisting: {
+        type: 'string',
+        description: 'What to do when the destination file exists: rename saves as "name (2).ext", overwrite replaces it, fail returns an error.',
+        default: 'rename',
+        enum: ['rename', 'overwrite', 'fail'],
+      },
+    },
+  },
+};
+
+export const uploadSharePointFileSchema = {
+  name: 'outlook_upload_sharepoint_file',
+  description: 'Upload a local file into a SharePoint document library or OneDrive folder, streamed from disk (any size up to 250 MB). The file must be inside the work directory or a directory listed in MCP_OUTLOOK_ALLOWED_WRITE_DIRS. Fails if the name already exists unless conflictBehavior says otherwise.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      localPath: {
+        type: 'string',
+        description: 'Absolute path of the local file to upload.',
+      },
+      driveId: {
+        type: 'string',
+        description: 'Drive ID of the target document library (from outlook_list_sharepoint_files).',
+      },
+      parentItemId: {
+        type: 'string',
+        description: 'Item ID of the target folder. Omit to upload into the drive root.',
+      },
+      fileName: {
+        type: 'string',
+        description: 'Name to give the file in SharePoint. Defaults to the local file name.',
+      },
+      conflictBehavior: {
+        type: 'string',
+        description: 'What to do when a file with this name exists in the folder: fail returns an error, replace overwrites it (SharePoint keeps the previous version in history), rename lets SharePoint pick a unique name.',
+        default: 'fail',
+        enum: ['fail', 'replace', 'rename'],
+      },
+    },
+    required: ['localPath', 'driveId'],
+  },
+};
+
 // Export all SharePoint schemas as an array for easy iteration
 export const sharePointSchemas = [
   getSharePointFileSchema,
   listSharePointFilesSchema,
   resolveSharePointLinkSchema,
+  downloadSharePointFileSchema,
+  uploadSharePointFileSchema,
 ];
 
 // Export mapping for quick lookup
@@ -99,4 +170,6 @@ export const sharePointSchemaMap = {
   'outlook_get_sharepoint_file': getSharePointFileSchema,
   'outlook_list_sharepoint_files': listSharePointFilesSchema,
   'outlook_resolve_sharepoint_link': resolveSharePointLinkSchema,
+  'outlook_download_sharepoint_file': downloadSharePointFileSchema,
+  'outlook_upload_sharepoint_file': uploadSharePointFileSchema,
 };
