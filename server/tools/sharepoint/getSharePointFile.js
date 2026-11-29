@@ -607,6 +607,31 @@ async function resolveSharedFile(graphClient, sharingUrl, urlInfo) {
 }
 
 /**
+ * Fetch a drive item's bytes. Graph does not always return
+ * @microsoft.graph.downloadUrl (seen on SharePoint Online, even when selected),
+ * so when there is no URL the authenticated /content endpoint is used instead
+ * of fetching `undefined`.
+ * @returns {{ buffer: Buffer, contentType: string|null }}
+ */
+async function fetchDriveItemBytes(graphClient, driveId, itemId, downloadUrl) {
+  if (downloadUrl) {
+    const response = await fetch(downloadUrl);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status} ${response.statusText}`);
+    }
+    return { buffer: Buffer.from(await response.arrayBuffer()), contentType: response.headers.get('content-type') };
+  }
+  if (!driveId || !itemId) {
+    throw new Error('No download URL available and insufficient metadata to fetch the content');
+  }
+  const bytes = await graphClient.getBinary(`/drives/${driveId}/items/${itemId}/content`);
+  if (!Buffer.isBuffer(bytes)) {
+    throw new Error(bytes?.content?.[0]?.text || 'Graph returned no content');
+  }
+  return { buffer: bytes, contentType: null };
+}
+
+/**
  * Get file content from SharePoint using Graph API
  * @param {object} graphClient - Authenticated Graph API client
  * @param {string} driveId - Drive ID (site, user, etc.)
@@ -641,36 +666,33 @@ async function getFileFromDrive(graphClient, driveId, itemId, downloadContent = 
         result.contentError = `File too large to download inline (${Math.round(fileInfo.size / 1024 / 1024)}MB > 50MB). Use downloadUrl for direct download.`;
       } else {
         try {
-          const contentResponse = await fetch(fileInfo['@microsoft.graph.downloadUrl']);
-          if (contentResponse.ok) {
-            const contentBuffer = await contentResponse.arrayBuffer();
-            const contentBytes = Buffer.from(contentBuffer).toString('base64');
-            const contentType = contentResponse.headers.get('content-type') || fileInfo.file?.mimeType;
+          const downloaded = await fetchDriveItemBytes(graphClient, driveId, itemId, fileInfo['@microsoft.graph.downloadUrl']);
+          const contentBytes = downloaded.buffer.toString('base64');
+          const contentType = downloaded.contentType || fileInfo.file?.mimeType;
 
-            // Decode content intelligently based on type
-            const decodedContent = await decodeSharePointContent(contentBytes, contentType, fileInfo.name);
+          // Decode content intelligently based on type
+          const decodedContent = await decodeSharePointContent(contentBytes, contentType, fileInfo.name);
 
-            // Add decoded content info
-            result.content = decodedContent.content;
-            result.decodedContentType = decodedContent.type;
-            result.encoding = decodedContent.encoding;
-            result.contentType = contentType;
-            result.contentSize = decodedContent.size;
-            result.sizeFormatted = decodedContent.sizeFormatted;
+          // Add decoded content info
+          result.content = decodedContent.content;
+          result.decodedContentType = decodedContent.type;
+          result.encoding = decodedContent.encoding;
+          result.contentType = contentType;
+          result.contentSize = decodedContent.size;
+          result.sizeFormatted = decodedContent.sizeFormatted;
 
-            // Keep raw Base64 for binary files or when needed
-            if (decodedContent.contentBytes) {
-              result.contentBytes = decodedContent.contentBytes;
-            }
+          // Keep raw Base64 for binary files or when needed
+          if (decodedContent.contentBytes) {
+            result.contentBytes = decodedContent.contentBytes;
+          }
 
-            // Add any additional info
-            if (decodedContent.note) {
-              result.note = decodedContent.note;
-            }
+          // Add any additional info
+          if (decodedContent.note) {
+            result.note = decodedContent.note;
+          }
 
-            if (decodedContent.error) {
-              result.decodingError = decodedContent.error;
-            }
+          if (decodedContent.error) {
+            result.decodingError = decodedContent.error;
           }
         } catch (downloadError) {
           result.contentError = `Failed to download content: ${downloadError.message}`;
@@ -734,61 +756,38 @@ export async function getSharePointFileTool(authManager, args) {
             } else {
               try {
                 const downloadUrl = fileResult['@microsoft.graph.downloadUrl'];
-                if (!downloadUrl) {
-                  console.error('Debug: No download URL available, trying to fetch it');
-                  // Try to get download URL using the file ID and parent reference
-                  if (fileResult.id && fileResult.parentReference?.driveId) {
-                    const freshFileInfo = await graphApiClient.makeRequest(`/drives/${fileResult.parentReference.driveId}/items/${fileResult.id}`, {
-                      select: '@microsoft.graph.downloadUrl'
-                    });
-                    fileResult['@microsoft.graph.downloadUrl'] = freshFileInfo['@microsoft.graph.downloadUrl'];
-                  } else {
-                    throw new Error('No download URL available and insufficient metadata to fetch it');
-                  }
+                console.error(`Debug: Download URL ${downloadUrl ? 'available' : 'missing, reading the /content endpoint'}`);
+
+                const downloaded = await fetchDriveItemBytes(graphApiClient, fileResult.parentReference?.driveId, fileResult.id, downloadUrl);
+                const contentBytes = downloaded.buffer.toString('base64');
+                const contentType = downloaded.contentType || fileResult.file?.mimeType;
+
+                // Decode content intelligently based on type
+                const decodedContent = await decodeSharePointContent(contentBytes, contentType, fileResult.name);
+
+                // Add decoded content info
+                fileResult.content = decodedContent.content;
+                fileResult.decodedContentType = decodedContent.type;
+                fileResult.encoding = decodedContent.encoding;
+                fileResult.contentType = contentType;
+                fileResult.contentSize = decodedContent.size;
+                fileResult.sizeFormatted = decodedContent.sizeFormatted;
+
+                // Keep raw Base64 for binary files or when needed
+                if (decodedContent.contentBytes) {
+                  fileResult.contentBytes = decodedContent.contentBytes;
                 }
 
-                const actualDownloadUrl = fileResult['@microsoft.graph.downloadUrl'];
-                console.error(`Debug: Using download URL: ${actualDownloadUrl ? 'URL available' : 'URL missing'}`);
-
-                if (actualDownloadUrl) {
-                  const contentResponse = await fetch(actualDownloadUrl);
-                  if (contentResponse.ok) {
-                    const contentBuffer = await contentResponse.arrayBuffer();
-                    const contentBytes = Buffer.from(contentBuffer).toString('base64');
-                    const contentType = contentResponse.headers.get('content-type') || fileResult.mimeType;
-
-                    // Decode content intelligently based on type
-                    const decodedContent = await decodeSharePointContent(contentBytes, contentType, fileResult.name);
-
-                    // Add decoded content info
-                    fileResult.content = decodedContent.content;
-                    fileResult.decodedContentType = decodedContent.type;
-                    fileResult.encoding = decodedContent.encoding;
-                    fileResult.contentType = contentType;
-                    fileResult.contentSize = decodedContent.size;
-                    fileResult.sizeFormatted = decodedContent.sizeFormatted;
-
-                    // Keep raw Base64 for binary files or when needed
-                    if (decodedContent.contentBytes) {
-                      fileResult.contentBytes = decodedContent.contentBytes;
-                    }
-
-                    // Add any additional info
-                    if (decodedContent.note) {
-                      fileResult.note = decodedContent.note;
-                    }
-
-                    if (decodedContent.error) {
-                      fileResult.decodingError = decodedContent.error;
-                    }
-
-                    console.error(`Debug: Successfully downloaded and decoded content (type: ${decodedContent.type}, size: ${decodedContent.size} bytes)`);
-                  } else {
-                    fileResult.contentError = `Failed to download content: HTTP ${contentResponse.status} ${contentResponse.statusText}`;
-                  }
-                } else {
-                  fileResult.contentError = 'No download URL available for content download';
+                // Add any additional info
+                if (decodedContent.note) {
+                  fileResult.note = decodedContent.note;
                 }
+
+                if (decodedContent.error) {
+                  fileResult.decodingError = decodedContent.error;
+                }
+
+                console.error(`Debug: Successfully downloaded and decoded content (type: ${decodedContent.type}, size: ${decodedContent.size} bytes)`);
               } catch (downloadError) {
                 console.error(`Debug: Content download failed: ${downloadError.message}`);
                 fileResult.contentError = `Failed to download content: ${downloadError.message}`;
